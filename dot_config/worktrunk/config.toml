@@ -1,0 +1,73 @@
+skip-commit-generation-prompt = true
+
+[post-switch]
+tmux = "[ -n \"$TMUX\" ] && tmux rename-window {{ branch | sanitize }}"
+# Register linked worktrees as nested herdr workspaces; skipped when herdr-worktrunk runs wt
+herdr = '''
+[ -n "$HERDR_ENV" ] && [ -z "$HERDR_PLUGIN_ROOT" ] || exit 0
+[ "{{ worktree_path }}" = "{{ primary_worktree_path }}" ] && exit 0
+herdr worktree open --cwd "{{ primary_worktree_path }}" --path "{{ worktree_path }}" --label "{{ branch }}" --focus >/dev/null
+'''
+
+[pre-remove]
+# Close the herdr workspace open on the worktree being removed
+herdr = '''
+[ -n "$HERDR_ENV" ] && [ -z "$HERDR_PLUGIN_ROOT" ] || exit 0
+id=$(herdr worktree list --cwd "{{ primary_worktree_path }}" --json | jq -r --arg p "{{ worktree_path }}" '.result.worktrees[] | select(.path == $p) | .open_workspace_id // empty')
+[ -n "$id" ] || exit 0
+# Own workspace: close detached after wt finishes, so the pane's death can't kill wt
+if [ "$id" = "$HERDR_WORKSPACE_ID" ]; then
+  setsid -f sh -c "sleep 2; herdr workspace close '$id'" >/dev/null 2>&1 </dev/null
+else
+  herdr workspace close "$id" || true
+fi
+'''
+
+[aliases]
+# Cheat sheet for wt list symbols
+legend = '''
+# Colors match wt list; disabled when piped or NO_COLOR is set
+if [ -t 1 ] && [ -z "$NO_COLOR" ]; then
+  d='\033[2m' r='\033[31m' g='\033[32m' y='\033[33m' b='\033[34m' m='\033[35m' c='\033[36m' x='\033[0m'
+else
+  d= r= g= y= b= m= c= x=
+fi
+p() { printf '%b\n' "$1"; }
+
+p "Row"
+p "  @ current     ^ main checkout   + other worktree"
+p "  ${d}/${x} branch only ${d}|${x} remote only"
+p ""
+p "Tree"
+p "  ${c}+${x} staged      ${c}!${x} modified        ${c}?${x} untracked"
+p ""
+p "Worktree"
+p "  ${r}✘${x} conflicts   ${y}↻${x} rebase/merge    ${d}⊘${x} detached"
+p "  ${d}⊞${x} locked      ${d}⊟${x} prunable        ${y}${d}⚑${x} path mismatch"
+p ""
+p "vs main"
+p "  ${d}↑${x} ahead       ${d}↓${x} behind          ${d}↕${x} diverged"
+p "  ${d}_${x} same, clean (safe rm)"
+p "  ${d}⊂${x} merged (safe rm)"
+p "  ${y}✗${x} would conflict"
+p "  ${d}–${x} same commit + dirty"
+p "  ${d}∅${x} no common ancestor"
+p "  ${d}^${x} main checkout"
+p ""
+p "vs remote"
+p "  ${d}|${x} in sync     ${d}⇡${x} ahead           ${d}⇣${x} behind"
+p "  ${d}⇅${x} diverged"
+p ""
+p "Counts"
+p "  ${g}↑3 +12${x} ahead/added"
+p "  ${d}${r}↓2${x} ${r}-5${x}  behind/removed"
+p ""
+p "CI (#)"
+p "  ${g}#${x} pass        ${b}#${x} running         ${r}#${x} fail"
+p "  ${y}#${x} conflicts   ${d}#${x} none            ${m}#${x} changes req"
+p "  ${c}#${x} review pending"
+p ""
+p "Other"
+p "  · loading / timed out"
+p "  ${d}dimmed row${x} = safe to delete"
+'''
